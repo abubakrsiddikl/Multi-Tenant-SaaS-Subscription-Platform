@@ -15,7 +15,8 @@ passport.use(
     },
     async (email: string, password: string, done) => {
       try {
-        const isUserExist = await User.findOne({ email });
+       
+        const isUserExist = await User.findOne({ email }).select("+password");
         if (!isUserExist) {
           return done("User does not exist !");
         }
@@ -37,13 +38,17 @@ passport.use(
               "You have authenticated through Google. So if you want to login with credentials, then at first login with google and set a password for your Gmail and then you can login with email and password.",
           });
         }
+        
         const isPasswordMatched = await bcrypt.compare(
           password,
           isUserExist.password as string
         );
+        // console.log("Local Strategy", email, password);
+         
         if (!isPasswordMatched) {
           return done(null, false, { message: "Password does not match" });
         }
+        //  console.log("Local Strategy", isUserExist);
         return done(null, isUserExist);
       } catch (error: any) {
         console.log(error);

@@ -6,6 +6,7 @@
     "start": "node ./dist/server.js",
     "build": "tsc && copyfiles -u 1 src/app/utils/templates/*.ejs dist/",
     "dev": "ts-node-dev --respawn --transpile-only ./src/server.ts",
+    "seed:demo": "pnpm run build && node ./dist/seed-demo.js",
     "lint": "npx eslint ./src",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -31,6 +32,7 @@
     "passport-google-oauth20": "^2.0.0",
     "passport-local": "^1.0.0",
     "resend": "^6.41.0",
+    "stripe": "^23.2.0",
     "ts-node-dev": "^2.0.0",
 
     "typescript": "^5.9.3",

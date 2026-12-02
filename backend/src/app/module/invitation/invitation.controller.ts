@@ -10,7 +10,7 @@ const create = catchAsync(async (req: Request, res: Response) => {
 });
 
 const accept = catchAsync(async (req: Request, res: Response) => {
-  const data = await InvitationServices.accept(req.body.token);
+  const data = await InvitationServices.accept(req.body);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: "Invitation accepted", data });
 });
 

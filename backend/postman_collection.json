@@ -1,0 +1,815 @@
+{
+  "info": {
+    "_postman_id": "d8042a3d-41d0-41bd-a95c-5f80bcd1884d",
+    "name": "Multi-Tenant SaaS Subscription Platform",
+    "description": "Complete API collection for the backend routes mounted under /api/v1. Run pnpm run seed:demo to create a local platform admin, then set platformAdminPassword to the same local DEMO_SEED_PASSWORD value (or use an existing PLATFORM_ADMIN account). There is no public endpoint that creates a platform admin. Before the first request, set demoEmailDomain (and optionally orgAdminEmail/inviteeEmail) to an inbox domain you control if you want to test email flows. The Stripe checkout and signed webhook requests require Stripe test-mode configuration on the backend; set stripePriceId/secondStripePriceId to real recurring Stripe test Price IDs and stripeWebhookSecret to the matching local webhook secret. Invitation and forgot-password requests send email; invitation acceptance requires copying the raw token from the email into invitationToken. Complete Stripe Checkout in a browser before running the plan-change request. The legacy POST /user/register is included for route coverage, but its current schema does not accept organizationId while the user model requires it; use invitation acceptance for successful organization member creation. To rerun with fresh demo records, clear demoSuffix and generated ID/token collection variables first. Do not export real passwords, Stripe keys, webhook secrets, or invitation/reset tokens.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000", "type": "string" },
+    { "key": "demoSuffix", "value": "", "type": "string" },
+    { "key": "demoEmailDomain", "value": "example.test", "type": "string" },
+    { "key": "platformAdminEmail", "value": "platform-admin@seed.local", "type": "string" },
+    { "key": "platformAdminPassword", "value": "SET_TO_DEMO_SEED_PASSWORD", "type": "string" },
+    { "key": "platformToken", "value": "", "type": "string" },
+    { "key": "orgAdminEmail", "value": "", "type": "string" },
+    { "key": "orgAdminPassword", "value": "DemoOrgPass-ChangeMe!2026", "type": "string" },
+    { "key": "orgToken", "value": "", "type": "string" },
+    { "key": "memberPassword", "value": "DemoMemberPass-ChangeMe!2026", "type": "string" },
+    { "key": "planId", "value": "", "type": "string" },
+    { "key": "secondPlanId", "value": "", "type": "string" },
+    { "key": "organizationId", "value": "", "type": "string" },
+    { "key": "orgAdminId", "value": "", "type": "string" },
+    { "key": "subscriptionId", "value": "", "type": "string" },
+    { "key": "memberUserId", "value": "", "type": "string" },
+    { "key": "invitationId", "value": "", "type": "string" },
+    { "key": "revokeInvitationId", "value": "", "type": "string" },
+    { "key": "invitationToken", "value": "PASTE_RAW_TOKEN_FROM_INVITATION_EMAIL", "type": "string" },
+    { "key": "resetUserId", "value": "", "type": "string" },
+    { "key": "resetToken", "value": "PASTE_RESET_TOKEN_FROM_EMAIL", "type": "string" },
+    { "key": "paymentId", "value": "", "type": "string" },
+    { "key": "stripePriceId", "value": "price_REPLACE_WITH_TEST_PRICE_ID", "type": "string" },
+    { "key": "secondStripePriceId", "value": "price_REPLACE_WITH_SECOND_TEST_PRICE_ID", "type": "string" },
+    { "key": "stripeWebhookSecret", "value": "whsec_REPLACE_WITH_LOCAL_TEST_WEBHOOK_SECRET", "type": "string" },
+    { "key": "inviteeEmail", "value": "", "type": "string" },
+    { "key": "revokeInviteeEmail", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "let suffix = pm.collectionVariables.get('demoSuffix');",
+          "if (!suffix) {",
+          "  suffix = Date.now().toString();",
+          "  pm.collectionVariables.set('demoSuffix', suffix);",
+          "}",
+          "const domain = pm.collectionVariables.get('demoEmailDomain') || 'example.test';",
+          "if (!pm.collectionVariables.get('orgAdminEmail')) pm.collectionVariables.set('orgAdminEmail', `org-admin-${suffix}@${domain}`);",
+          "if (!pm.collectionVariables.get('inviteeEmail')) pm.collectionVariables.set('inviteeEmail', `invitee-${suffix}@${domain}`);",
+          "if (!pm.collectionVariables.get('revokeInviteeEmail')) pm.collectionVariables.set('revokeInviteeEmail', `revoke-${suffix}@${domain}`);"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET Server root",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "POST Login platform admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{platformAdminEmail}}\",\n  \"password\": \"{{platformAdminPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.accessToken) {",
+                  "  pm.collectionVariables.set('platformToken', json.data.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plans",
+      "item": [
+        {
+          "name": "GET List plans",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/plans?page=1&limit=10&sort=-createdAt&searchTerm=demo"
+          }
+        },
+        {
+          "name": "POST Create demo plan",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Monthly Plan\",\n  \"code\": \"demo-monthly-{{demoSuffix}}\",\n  \"description\": \"Postman demo subscription plan\",\n  \"priceInMinor\": 1200,\n  \"currency\": \"USD\",\n  \"billingInterval\": \"MONTHLY\",\n  \"intervalCount\": 1,\n  \"features\": [\"Demo feature\", \"API access\"],\n  \"limits\": { \"members\": 5 },\n  \"stripePriceId\": \"{{stripePriceId}}\",\n  \"isActive\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/plans"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data._id) pm.collectionVariables.set('planId', json.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create second demo plan",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Plus Plan\",\n  \"code\": \"demo-plus-{{demoSuffix}}\",\n  \"description\": \"Second plan for plan-change testing\",\n  \"priceInMinor\": 2500,\n  \"currency\": \"USD\",\n  \"billingInterval\": \"MONTHLY\",\n  \"intervalCount\": 1,\n  \"features\": [\"All demo features\"],\n  \"limits\": { \"members\": 25 },\n  \"stripePriceId\": \"{{secondStripePriceId}}\",\n  \"isActive\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/plans"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data._id) pm.collectionVariables.set('secondPlanId', json.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH Update demo plan",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated by the Postman demo collection\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/plans/{{planId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization onboarding and profile",
+      "item": [
+        {
+          "name": "POST Organization onboarding",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Organization {{demoSuffix}}\",\n  \"contactEmail\": \"{{orgAdminEmail}}\",\n  \"contactPhone\": \"+8801712345678\",\n  \"billingEmail\": \"{{orgAdminEmail}}\",\n  \"address\": \"123 Demo Street, Dhaka\",\n  \"adminName\": \"Demo Organization Admin\",\n  \"adminEmail\": \"{{orgAdminEmail}}\",\n  \"adminPassword\": \"{{orgAdminPassword}}\",\n  \"planId\": \"{{planId}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/onboarding",
+            "description": "Creates an organization, its admin, and a pending subscription. Requires an active plan created above."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.organization) pm.collectionVariables.set('organizationId', json.data.organization._id);",
+                  "if (json.data && json.data.admin) {",
+                  "  pm.collectionVariables.set('orgAdminId', json.data.admin._id);",
+                  "  pm.collectionVariables.set('resetUserId', json.data.admin._id);",
+                  "}",
+                  "if (json.data && json.data.subscription) pm.collectionVariables.set('subscriptionId', json.data.subscription._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Login organization admin",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{orgAdminEmail}}\",\n  \"password\": \"{{orgAdminPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.accessToken) pm.collectionVariables.set('orgToken', json.data.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Platform organization list",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/organizations?page=1&limit=10&sort=-createdAt&searchTerm=Demo&status=PENDING"
+          }
+        },
+        {
+          "name": "GET Platform organization by ID",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}"
+          }
+        },
+        {
+          "name": "PATCH Update organization status",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PENDING\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}/status"
+          }
+        },
+        {
+          "name": "GET My organization",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/me"
+          }
+        },
+        {
+          "name": "PATCH Update my organization",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"456 Updated Demo Avenue, Dhaka\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/me"
+          }
+        },
+        {
+          "name": "GET Organization members",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/me/members"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Password and session routes",
+      "item": [
+        {
+          "name": "POST Forgot password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{orgAdminEmail}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/auth/forgot-password",
+            "description": "Sends an email. Use a demo account email that you control and configure email delivery."
+          }
+        },
+        {
+          "name": "POST Reset password",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{resetToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{resetUserId}}\",\n  \"newPassword\": \"DemoResetPass-ChangeMe!2026\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/auth/reset-password",
+            "description": "Paste the JWT token from the password-reset email into resetToken and the matching user ID into resetUserId."
+          }
+        },
+        {
+          "name": "POST Logout",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invitations",
+      "item": [
+        {
+          "name": "POST Create member invitation",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{inviteeEmail}}\",\n  \"role\": \"ORG_MEMBER\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/invitations",
+            "description": "Sends an invitation email. Replace inviteeEmail with an inbox you control."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data._id) pm.collectionVariables.set('invitationId', json.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Accept invitation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{invitationToken}}\",\n  \"name\": \"Demo Invited Member\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/invitations/accept",
+            "description": "Copy the raw token from the invitation email into invitationToken before sending."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data._id) pm.collectionVariables.set('memberUserId', json.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Login invited member",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{inviteeEmail}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "POST Create invitation to revoke",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{revokeInviteeEmail}}\",\n  \"role\": \"ORG_MEMBER\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/invitations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data._id) pm.collectionVariables.set('revokeInvitationId', json.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE Revoke pending invitation",
+          "request": {
+            "method": "DELETE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/invitations/{{revokeInvitationId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "POST Register user (legacy route)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Standalone User\",\n  \"email\": \"standalone-{{demoSuffix}}@example.test\",\n  \"password\": \"DemoStandalonePass-2026\",\n  \"phone\": \"01712345678\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/user/register",
+            "description": "Included for coverage. Current schema/model mismatch means a non-platform user cannot be created through this route; use Invitation Accept instead."
+          }
+        },
+        {
+          "name": "PATCH Update current org admin",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Demo Organization Admin Updated\",\n  \"phone\": \"01712345678\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/user/update/{{orgAdminId}}"
+          }
+        },
+        {
+          "name": "PATCH Promote user",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"ORG_MEMBER\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/user/promote/{{memberUserId}}"
+          }
+        },
+        {
+          "name": "GET Current user",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/user/me"
+          }
+        },
+        {
+          "name": "GET All users",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/user/all-users?page=1&limit=10&sort=-createdAt&searchTerm=demo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization member management",
+      "item": [
+        {
+          "name": "PATCH Update organization member role",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"ORG_MEMBER\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/me/members/{{memberUserId}}/role"
+          }
+        },
+        {
+          "name": "DELETE Remove organization member",
+          "request": {
+            "method": "DELETE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/organizations/me/members/{{memberUserId}}",
+            "description": "Soft-deletes the invited demo member. Run after invitation acceptance and other member tests."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscriptions",
+      "item": [
+        {
+          "name": "GET Current subscription",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/subscriptions/current"
+          }
+        },
+        {
+          "name": "POST Start Stripe checkout",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/subscriptions/checkout",
+            "description": "Requires STRIPE_SECRET_KEY on the backend and a real active recurring Stripe test Price ID matching the demo plan's USD 12.00/month configuration."
+          }
+        },
+        {
+          "name": "PATCH Change subscription plan",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{secondPlanId}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/subscriptions/plan",
+            "description": "Requires a completed/active Stripe subscription and a matching second Stripe test Price ID."
+          }
+        },
+        {
+          "name": "POST Cancel subscription",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/subscriptions/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "item": [
+        {
+          "name": "GET Platform payments",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/payments/platform?page=1&limit=10&sort=-createdAt&status=SUCCESS&organizationId={{organizationId}}"
+          }
+        },
+        {
+          "name": "GET Organization payment history",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/payments/history?page=1&limit=10&sort=-createdAt&status=SUCCESS"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.data && json.data.data.length) pm.collectionVariables.set('paymentId', json.data.data[0]._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Payment invoice",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/payments/{{paymentId}}/invoice",
+            "description": "Requires an organization payment with a Stripe invoice ID; set paymentId if the history request has no records yet."
+          }
+        },
+        {
+          "name": "POST Stripe webhook (signed demo subscription.deleted)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "stripe-signature", "value": "{{stripeSignature}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_demo_{{demoSuffix}}\",\n  \"object\": \"event\",\n  \"api_version\": \"2025-03-31.basil\",\n  \"created\": 1790000000,\n  \"data\": {\n    \"object\": {\n      \"id\": \"sub_demo_{{demoSuffix}}\",\n      \"object\": \"subscription\",\n      \"customer\": \"cus_demo_{{demoSuffix}}\",\n      \"status\": \"canceled\",\n      \"cancel_at_period_end\": false,\n      \"canceled_at\": 1790000000,\n      \"trial_end\": null,\n      \"items\": {\n        \"object\": \"list\",\n        \"data\": [\n          {\n            \"id\": \"si_demo_{{demoSuffix}}\",\n            \"object\": \"subscription_item\",\n            \"price\": { \"id\": \"price_demo_{{demoSuffix}}\", \"object\": \"price\" },\n            \"current_period_start\": 1789000000,\n            \"current_period_end\": 1790000000\n          }\n        ],\n        \"has_more\": false,\n        \"url\": \"/v1/subscription_items\"\n      },\n      \"metadata\": { \"subscriptionId\": \"{{subscriptionId}}\" }\n    }\n  },\n  \"livemode\": false,\n  \"pending_webhooks\": 1,\n  \"request\": { \"id\": null, \"idempotency_key\": null },\n  \"type\": \"customer.subscription.deleted\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/payments/webhook",
+            "description": "Sets a Stripe-compatible signature in the pre-request script. Configure stripeWebhookSecret with the same test secret as the backend. The event marks the locally created demo subscription canceled."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('stripeWebhookSecret');",
+                  "if (!secret || secret.includes('REPLACE_WITH')) {",
+                  "  throw new Error('Set stripeWebhookSecret to the backend test webhook secret first.');",
+                  "}",
+                  "const rawBody = pm.variables.replaceIn(pm.request.body.raw || '');",
+                  "const timestamp = Math.floor(Date.now() / 1000);",
+                  "const signature = CryptoJS.HmacSHA256(`${timestamp}.${rawBody}`, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'stripe-signature', value: `t=${timestamp},v1=${signature}` });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Transactions",
+      "item": [
+        {
+          "name": "GET Platform transactions",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/transactions/platform?page=1&limit=10&sort=-occurredAt&status=SUCCESS&type=SUBSCRIPTION_PAYMENT&organizationId={{organizationId}}"
+          }
+        },
+        {
+          "name": "GET Organization transactions",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/transactions?page=1&limit=10&sort=-occurredAt&status=SUCCESS&type=SUBSCRIPTION_PAYMENT"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "GET Platform dashboard",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/dashboard/platform"
+          }
+        },
+        {
+          "name": "GET Organization dashboard",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/dashboard/organization"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cleanup",
+      "item": [
+        {
+          "name": "DELETE Disable demo plan",
+          "request": {
+            "method": "DELETE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{platformToken}}", "type": "string" }]
+            },
+            "url": "{{baseUrl}}/api/v1/plans/{{planId}}",
+            "description": "Optional cleanup. Run only after all checkout/onboarding tests that need this active plan."
+          }
+        }
+      ]
+    }
+  ]
+}

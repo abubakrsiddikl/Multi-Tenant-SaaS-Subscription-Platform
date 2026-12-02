@@ -11,6 +11,7 @@ export interface ISubscription {
   currentPeriodEnd?: Date;
   trialEndsAt?: Date;
   canceledAt?: Date;
+  cancelAtPeriodEnd?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }

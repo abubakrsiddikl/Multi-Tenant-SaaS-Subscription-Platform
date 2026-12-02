@@ -9,5 +9,9 @@ export const createInvitationZodSchema = z
   .strict();
 
 export const acceptInvitationZodSchema = z
-  .object({ token: z.string().min(32).max(256) })
+  .object({
+    token: z.string().min(32).max(256),
+    name: z.string().trim().min(2).max(50),
+    password: z.string().min(6).max(128),
+  })
   .strict();

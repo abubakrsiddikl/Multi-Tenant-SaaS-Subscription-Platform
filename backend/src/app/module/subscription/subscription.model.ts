@@ -23,6 +23,7 @@ const subscriptionSchema = new Schema<ISubscription>(
     currentPeriodEnd: Date,
     trialEndsAt: Date,
     canceledAt: Date,
+    cancelAtPeriodEnd: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

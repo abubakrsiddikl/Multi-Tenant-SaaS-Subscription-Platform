@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import httpStatus from "http-status-codes";
 import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/sendResponse";
+import AppError from "../../errorHelper/AppError";
 import { PaymentServices } from "./payment.service";
 
 const listPlatformPayments = catchAsync(async (req: Request, res: Response) => {
@@ -20,7 +21,12 @@ const getInvoice = catchAsync(async (req: Request, res: Response) => {
 });
 
 const stripeWebhook = catchAsync(async (req: Request, res: Response) => {
-  const data = await PaymentServices.stripeWebhook(req.body);
+  const signature = req.headers["stripe-signature"];
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!rawBody || typeof signature !== "string") {
+    throw new AppError(httpStatus.BAD_REQUEST, "Missing Stripe webhook signature");
+  }
+  const data = await PaymentServices.stripeWebhook(rawBody, signature);
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: "Webhook received", data });
 });
 

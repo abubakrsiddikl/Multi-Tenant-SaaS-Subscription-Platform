@@ -16,6 +16,14 @@ interface EnvConfig {
   GOOGLE_CALLBACK_URL: string;
   EXPRESS_SESSION_SECRET: string;
   FRONTEND_URL: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  DEMO_SEED_ENABLED?: string;
+  DEMO_SEED_PASSWORD?: string;
+  DEMO_PLATFORM_ADMIN_EMAIL?: string;
+  DEMO_ORG_ADMIN_EMAIL?: string;
+  DEMO_ORG_MEMBER_EMAIL?: string;
+  DEMO_SEED_STRIPE_PRICE_ID?: string;
 
   CLOUDINARY: {
     CLOUDINARY_CLOUD_NAME: string;
@@ -48,6 +56,7 @@ const loadEnvVariables = (): EnvConfig => {
     "CLOUDINARY_API_SECRET",
     "SMTP_FROM",
     "RESEND_API_KEY",
+    
   ];
   requiredEnvVariables.forEach((key) => {
     if (!process.env[key]) {
@@ -70,6 +79,14 @@ const loadEnvVariables = (): EnvConfig => {
     GOOGLE_CALLBACK_URL: process.env.GOOGLE_CALLBACK_URL as string,
     EXPRESS_SESSION_SECRET: process.env.EXPRESS_SESSION_SECRET as string,
     FRONTEND_URL: process.env.FRONTEND_URL as string,
+    STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
+    DEMO_SEED_ENABLED: process.env.DEMO_SEED_ENABLED,
+    DEMO_SEED_PASSWORD: process.env.DEMO_SEED_PASSWORD,
+    DEMO_PLATFORM_ADMIN_EMAIL: process.env.DEMO_PLATFORM_ADMIN_EMAIL,
+    DEMO_ORG_ADMIN_EMAIL: process.env.DEMO_ORG_ADMIN_EMAIL,
+    DEMO_ORG_MEMBER_EMAIL: process.env.DEMO_ORG_MEMBER_EMAIL,
+    DEMO_SEED_STRIPE_PRICE_ID: process.env.DEMO_SEED_STRIPE_PRICE_ID,
 
     CLOUDINARY: {
       // * CLOUDINARY

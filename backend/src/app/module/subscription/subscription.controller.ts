@@ -16,7 +16,12 @@ const startCheckout = catchAsync(async (req: Request, res: Response) => {
 
 const changePlan = catchAsync(async (req: Request, res: Response) => {
   const data = await SubscriptionServices.changePlan(req.user, req.body.planId);
-  sendResponse(res, { success: true, statusCode: httpStatus.OK, message: "Subscription plan updated", data });
+  sendResponse(res, {
+    success: true,
+    statusCode: httpStatus.OK,
+    message: "Subscription plan change requested",
+    data,
+  });
 });
 
 const cancel = catchAsync(async (req: Request, res: Response) => {
