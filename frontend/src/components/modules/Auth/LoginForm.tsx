@@ -8,9 +8,16 @@ import { backendRequest, queryKeys } from "@/services/query-api";
 import { getDefaultDashboardRoute, isValidRedirectForRole } from "@/utils/auth-utils";
 import { buttonClassName, inputClassName } from "@/components/modules/Management/shared";
 
+const demoAccounts = [
+  { label: "Platform admin", email: "platform-admin@seed.local" },
+  { label: "Organization admin", email: "org-admin@seed.local" },
+  { label: "Organization member", email: "org-member@seed.local" },
+];
+
 export function LoginForm() {
   const redirectInput = useRef<HTMLInputElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
   const login = useMutation({
@@ -34,6 +41,17 @@ export function LoginForm() {
       router.refresh();
     },
   });
+
+  const selectDemoAccount = (email: string) => {
+    login.reset();
+    if (emailInput.current) {
+      emailInput.current.value = email;
+    }
+    if (passwordInput.current) {
+      passwordInput.current.value = "";
+      passwordInput.current.focus();
+    }
+  };
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -62,6 +80,25 @@ export function LoginForm() {
           {login.error.message}
         </p>
       )}
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Try a demo account</legend>
+        <div className="flex flex-wrap gap-2">
+          {demoAccounts.map((account) => (
+            <button
+              className="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
+              key={account.email}
+              onClick={() => selectDemoAccount(account.email)}
+              type="button"
+            >
+              {account.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Buttons fill the email only. Enter the demo password configured by
+          the deployment.
+        </p>
+      </fieldset>
       <label className="block space-y-1.5 text-left text-sm font-medium">
         <span>Email</span>
         <input
@@ -83,6 +120,7 @@ export function LoginForm() {
           autoComplete="current-password"
           minLength={6}
           required
+          ref={passwordInput}
         />
       </label>
       <button className={`${buttonClassName} w-full`} type="submit" disabled={login.isPending}>
