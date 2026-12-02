@@ -5,8 +5,14 @@ import { sendResponse } from "../../utils/sendResponse";
 import { PlanServices } from "./plan.service";
 
 const list = catchAsync(async (req: Request, res: Response) => {
-  const data = await PlanServices.list(req.query as Record<string, unknown>);
-  sendResponse(res, { success: true, statusCode: httpStatus.OK, message: "Plans retrieved", data });
+  const result = await PlanServices.list(req.query as Record<string, string>);
+  sendResponse(res, {
+    success: true,
+    statusCode: httpStatus.OK,
+    message: "Plans retrieved",
+    meta: result.meta,
+    data: result.data,
+  });
 });
 
 const create = catchAsync(async (req: Request, res: Response) => {
