@@ -1,8 +1,9 @@
 /* eslint-disable no-console */
 import { Server } from "http";
 import app from "./app";
-
+import { envVars } from "./app/config/env";
 import { dbConnect } from "./app/utils/dbConnect";
+import { seedDemoData } from "./seed-demo";
 
 let server: Server;
 const startServer = async () => {
@@ -10,6 +11,10 @@ const startServer = async () => {
     await dbConnect();
 
     console.log("✅ Connected to DB!!");
+
+    if (envVars.DEMO_SEED_ENABLED === "true") {
+      await seedDemoData();
+    }
 
     server = app.listen(5000, () => {
       console.log(`✅ Server is listening to `);

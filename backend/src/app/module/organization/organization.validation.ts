@@ -12,7 +12,7 @@ const organizationProfileSchema = z.object({
 export const createOrganizationZodSchema = organizationProfileSchema.extend({
   adminName: z.string().trim().min(2).max(100),
   adminEmail: z.string().trim().email().max(254),
-  adminPassword: z.string().min(12).max(128),
+  adminPassword: z.string().min(6).max(128),
   planId: z.string().regex(/^[0-9a-fA-F]{24}$/),
 });
 

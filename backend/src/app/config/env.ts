@@ -32,7 +32,11 @@ interface EnvConfig {
   };
   EMAIL_SENDER: {
     RESEND_API_KEY: string;
-    FROM: string;
+    SMTP_FROM: string;
+    SMTP_HOST: string;
+    SMTP_PORT: string;
+    SMTP_USERNAME: string;
+    SMTP_PASSWORD: string;
   };
 }
 
@@ -56,6 +60,10 @@ const loadEnvVariables = (): EnvConfig => {
     "CLOUDINARY_API_SECRET",
     "SMTP_FROM",
     "RESEND_API_KEY",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
     
   ];
   requiredEnvVariables.forEach((key) => {
@@ -96,7 +104,11 @@ const loadEnvVariables = (): EnvConfig => {
     },
     EMAIL_SENDER: {
       RESEND_API_KEY: process.env.RESEND_API_KEY as string,
-      FROM: process.env.SMTP_FROM as string,
+      SMTP_FROM: process.env.SMTP_FROM as string,
+      SMTP_HOST: process.env.SMTP_HOST as string,
+      SMTP_PORT: process.env.SMTP_PORT as string,
+      SMTP_USERNAME: process.env.SMTP_USERNAME as string,
+      SMTP_PASSWORD: process.env.SMTP_PASSWORD as string,
     },
   };
 };

@@ -52,7 +52,7 @@ const requireSeedEnabled = () => {
   return password;
 };
 
-const run = async () => {
+export const seedDemoData = async (disconnectAfter = false) => {
   const password = requireSeedEnabled();
   await dbConnect();
 
@@ -194,11 +194,15 @@ const run = async () => {
       ),
     );
   } finally {
-    await mongoose.disconnect();
+    if (disconnectAfter) {
+      await mongoose.disconnect();
+    }
   }
 };
 
-run().catch((error: unknown) => {
-  console.error("Demo seed failed:", error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  seedDemoData(true).catch((error: unknown) => {
+    console.error("Demo seed failed:", error);
+    process.exitCode = 1;
+  });
+}

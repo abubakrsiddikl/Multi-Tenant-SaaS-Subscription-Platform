@@ -68,6 +68,10 @@ const create = async (
     throw new AppError(httpStatus.NOT_FOUND, "Organization not found");
   }
 
+  if (organization.status !== "ACTIVE") {
+    throw new AppError(httpStatus.FORBIDDEN, "Organization is not active please payment your subscription to continue using our services");
+  }
+
   const isUserExist = await User.findOne({ email });
   if (isUserExist) {
     throw new AppError(httpStatus.CONFLICT, "User email is already in use");
