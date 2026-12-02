@@ -3,7 +3,12 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backendRequest, queryKeys } from "@/services/query-api";
-import type { ITransaction, TransactionStatus, TransactionType } from "@/types/saas.type";
+import type {
+  IPaginatedResponse,
+  ITransaction,
+  TransactionStatus,
+  TransactionType,
+} from "@/types/saas.type";
 import {
   DataTable,
   ErrorState,
@@ -35,8 +40,15 @@ export function TransactionsManagement({ platform }: { platform: boolean }) {
   const endpoint = platform ? `transactions/platform?${query}` : `transactions?${query}`;
   const transactions = useQuery({
     queryKey: queryKeys.transactions(query, platform),
-    queryFn: () => backendRequest<ITransaction[]>(endpoint),
+    queryFn: () =>
+      backendRequest<ITransaction[] | IPaginatedResponse<ITransaction>>(
+        endpoint,
+      ),
   });
+  const transactionResult = transactions.data?.data;
+  const transactionRows = Array.isArray(transactionResult)
+    ? transactionResult
+    : transactionResult?.data ?? [];
 
   return (
     <>
@@ -60,7 +72,7 @@ export function TransactionsManagement({ platform }: { platform: boolean }) {
         <ErrorState message={transactions.error.message} />
       ) : (
         <DataTable
-          rows={transactions.data.data}
+          rows={transactionRows}
           columns={[
             ...(platform ? [{
               key: "organization",

@@ -3,7 +3,11 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { backendRequest, queryKeys } from "@/services/query-api";
-import type { IPayment, PaymentStatus } from "@/types/saas.type";
+import type {
+  IPaginatedResponse,
+  IPayment,
+  PaymentStatus,
+} from "@/types/saas.type";
 import {
   DataTable,
   ErrorState,
@@ -28,9 +32,13 @@ export function PaymentsManagement({ platform }: { platform: boolean }) {
   const endpoint = platform ? `payments/platform?${query}` : `payments/history?${query}`;
   const payments = useQuery({
     queryKey: queryKeys.payments(query, platform),
-    queryFn: () => backendRequest<IPayment[]>(endpoint),
+    queryFn: () =>
+      backendRequest<IPayment[] | IPaginatedResponse<IPayment>>(endpoint),
   });
-  console.log(payments.data?.data,"this is payment")
+  const paymentResult = payments.data?.data;
+  const paymentRows = Array.isArray(paymentResult)
+    ? paymentResult
+    : paymentResult?.data ?? [];
   const fetchInvoice = useMutation({
     mutationFn: (paymentId: string) =>
       backendRequest<{
@@ -68,7 +76,7 @@ export function PaymentsManagement({ platform }: { platform: boolean }) {
         <ErrorState message={payments.error.message} />
       ) : (
         <DataTable
-          rows={payments.data.data}
+          rows={paymentRows}
           columns={[
             ...(platform ? [{
               key: "organization",

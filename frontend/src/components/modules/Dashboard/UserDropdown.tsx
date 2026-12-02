@@ -3,6 +3,7 @@
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -38,24 +39,25 @@ const UserDropdown = ({ userInfo }: UserDropdownProps) => {
         }
       />
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuLabel>
-          <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium">{userInfo.name}</p>
-            <p className="text-xs text-muted-foreground">{userInfo.email}</p>
-            <p className="text-xs text-primary capitalize">
-              {userInfo.role.toLowerCase()}
-            </p>
-          </div>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          render={
-            <Link href="/my-profile" className="cursor-pointer">
-            <User className="mr-2 h-4 w-4" />
-            Profile
-            </Link>
-          }
-        />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>
+            <div className="flex flex-col space-y-1">
+              <p className="text-sm font-medium">{userInfo.name}</p>
+              <p className="text-xs text-muted-foreground">{userInfo.email}</p>
+              <p className="text-xs text-primary capitalize">
+                {userInfo.role.toLowerCase()}
+              </p>
+            </div>
+          </DropdownMenuLabel>
+          <DropdownMenuItem
+            render={
+              <Link href="/my-profile" className="cursor-pointer">
+                <User className="mr-2 h-4 w-4" />
+                Profile
+              </Link>
+            }
+          />
+        </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
         <DropdownMenuItem

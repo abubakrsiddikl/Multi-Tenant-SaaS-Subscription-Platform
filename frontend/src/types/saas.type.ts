@@ -63,6 +63,16 @@ export interface ISubscription {
   canceledAt?: string;
 }
 
+export interface IPaginatedResponse<T> {
+  data: T[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPage: number;
+  };
+}
+
 export interface IPayment {
   _id: string;
   organizationId: IOrganization | string;
