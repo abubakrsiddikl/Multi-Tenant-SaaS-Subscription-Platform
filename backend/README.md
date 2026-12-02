@@ -1,187 +1,292 @@
-# Multi-Tenant SaaS Subscription Platform — Backend
+# Multi-Tenant SaaS Subscription Platform
 
-Express, TypeScript, MongoDB/Mongoose, JWT, and Stripe Checkout/webhooks for a
-multi-tenant subscription platform. This repository currently contains the
-backend only; there is no frontend application in this workspace.
+Assessment project for an organization-based SaaS subscription platform.
+
+- **Live application:** [https://multi-tenant-saa-s-subscription-pla-peach.vercel.app](https://multi-tenant-saa-s-subscription-pla-peach.vercel.app)
+- **Frontend:** Next.js, React, TypeScript, TanStack Query
+- **Backend:** Node.js, Express 5, TypeScript
+- **Database:** MongoDB with Mongoose
+- **Authentication:** Passport Local, bcryptjs, JWT
+- **Billing:** Stripe Checkout and signed webhooks
+- **Email:** Resend/email utilities configured through environment variables
+
+The repository is organized into `frontend/` and `backend/`. The frontend is
+deployed to Vercel at the live link above. The API must also be running and the
+frontend's `NEXT_PUBLIC_BASE_URL` must point to it for authenticated and
+data-backed features to work.
 
 ## Architecture
 
-The backend uses a small layered structure:
+The backend is a modular monolith. API modules are mounted beneath `/api/v1`
+from `src/app/routes/index.ts`. Each feature generally separates:
 
-- `src/app/routes` mounts module routers under `/api/v1`.
-- Each module separates Express routes, controllers, service logic, model/schema,
-  interfaces, and request validation where applicable.
-- Middleware handles authentication, validation, and centralized errors.
-- Config and shared helpers live under `src/app/config` and `src/app/utils`.
+- **Routes:** HTTP methods, paths, role guards, and validation middleware.
+- **Controllers:** Express request/response handling.
+- **Services:** business rules, authorization checks, Stripe calls, and database
+  operations.
+- **Models/interfaces:** Mongoose schemas, indexes, and TypeScript contracts.
+- **Validation:** Zod request schemas.
 
-Controllers translate HTTP requests and responses. Services own business rules
-and database access. Mongoose models define persistence and indexes. This is a
-modular monolith, not a collection of independently deployed services.
+Shared authentication, error handling, configuration, and utilities live under
+`src/app/middleware`, `src/app/config`, and `src/app/utils`. The intended request
+flow is `route -> middleware -> controller -> service -> model/database`.
 
-## Data model
+The frontend is a Next.js application. TanStack Query is used for server-state
+fetching/caching, with shared API configuration in
+`frontend/src/config/env.ts`.
 
-- **Organization** owns organization admins and members.
-- **User** has a role and, except for platform admins, an `organizationId`.
-- **Plan** defines price, currency, recurring interval, features, limits, and
-  optional Stripe Price ID.
-- **Subscription** links one organization to a plan and tracks current status
-  and Stripe subscription identifiers.
-- **Payment** records each payment and optional Stripe invoice/session IDs.
-- **Transaction** records billing events for history and reporting.
-- **WebhookEvent** records Stripe event IDs and processing state for
-  deduplication and failure diagnosis.
+## Database design
 
-Indexes support tenant history lookups and unique provider/event identifiers.
+| Model | Purpose |
+| --- | --- |
+| `Organization` | Tenant profile and lifecycle status |
+| `User` | Platform admin, organization admin, or organization member |
+| `Plan` | Price, currency, recurring interval, features, limits, and optional Stripe Price ID |
+| `Subscription` | Organization's current/historical plan and Stripe subscription state |
+| `Payment` | Payment amount/status and Stripe Checkout, PaymentIntent, and invoice references |
+| `Transaction` | Billing transaction history for platform and tenant views |
+| `Invitation` | Hashed invitation token, target organization, role, and expiry |
+| `WebhookEvent` | Stripe event ID, processing status, and failure information |
 
-## Tenant isolation and authorization
+Tenant-owned records reference an organization ID. Indexes support organization
+history queries and uniqueness/idempotency for user email, provider transaction,
+Stripe payment/invoice, and webhook event identifiers.
 
-JWT authentication verifies the current user and enforces roles on protected
-routes. Platform-admin routes are separate from organization-admin routes.
-Tenant-facing services derive the organization ID from the authenticated user;
-they do not accept a caller-selected organization ID for organization history,
-subscription, invoice, or member operations. User self-updates are restricted
-to the user's own record and scoped by their organization. Organization members
-receive only an organization name and plan name from the organization overview
-route; they cannot use billing/member-management routes.
+## Multi-tenant isolation and access control
 
-Platform administrators can query across organizations by design. When adding a
-tenant-owned endpoint, include `organizationId` in the database filter (including
-updates/deletes) and test attempts to access a different tenant's record.
+The server authenticates users using signed JWTs and checks roles on protected
+routes. Platform-admin routes are separate from tenant routes. Tenant services
+derive the organization ID from the authenticated user rather than trusting an
+organization ID supplied by the caller. Organization member, subscription,
+payment history, invoice, member-management, and transaction operations are
+scoped to that organization.
+
+User profile updates are scoped to the current user's own ID and organization;
+tenant users cannot change their role or organization through that update
+endpoint. Organization members receive a limited organization projection
+(organization name and plan name) and do not have access to organization-admin
+billing or member-management routes. Platform admins can access cross-tenant
+data by design.
+
+Any new tenant-owned query or mutation must include the authenticated
+`organizationId` in its database filter. Tests should include cross-tenant
+read/update attempts, not just role checks.
 
 ## Authentication
 
-Credentials use Passport Local and `bcryptjs`; JWTs are returned at login and
-also set in the auth cookie. Protected requests may use
-`Authorization: Bearer <access-token>`. Forgot/reset password routes send a
-reset email. The seed stores a bcrypt hash and login explicitly selects the
-otherwise-hidden password field.
+- Passport Local checks email/password credentials.
+- Passwords are hashed with `bcryptjs`; the User schema excludes passwords from
+  normal queries and login explicitly selects the hash for comparison.
+- Login returns an access token and sets the auth cookie. Protected API calls
+  can use `Authorization: Bearer <access-token>`.
+- JWT expiration is configured with `JWT_ACCESS_EXPIRES`; expired/invalid
+  tokens are rejected by authentication middleware.
+- Forgot-password sends a time-limited reset link; reset-password requires the
+  corresponding authenticated token.
+- Role checks are enforced by backend middleware, independently of frontend
+  navigation or button visibility.
 
-## Registration and Stripe flow
+## Registration and payment flow
 
-1. `GET /api/v1/plans` lists plans.
-2. `POST /api/v1/organizations/onboarding` transactionally creates a pending
-   organization, its admin, and a pending subscription.
-3. The admin logs in and calls `POST /api/v1/subscriptions/checkout`.
-4. The service validates that the configured Stripe recurring Price matches
-   the local plan, creates a Checkout Session, and returns its URL.
-5. Stripe sends a signed webhook to `POST /api/v1/payments/webhook`. The handler
-   verifies the raw-body signature and applies related database changes in one
-   MongoDB transaction. Re-delivery of a processed event is acknowledged as a
-   duplicate without repeating its changes.
-6. The client reads `GET /api/v1/subscriptions/current`; a browser redirect by
-   itself is not treated as proof of payment.
+1. The client lists available plans using `GET /api/v1/plans`.
+2. `POST /api/v1/organizations/onboarding` transactionally creates the
+   organization, its admin user, and a **PENDING** subscription. The organization
+   is created pending before payment; it is not activated from a frontend
+   redirect.
+3. The new admin logs in and calls `POST /api/v1/subscriptions/checkout` with the
+   selected plan ID.
+4. The backend checks that the plan is active and that its Stripe recurring
+   Price ID matches the local plan's amount, currency, and billing interval. It
+   creates a Stripe Checkout Session and returns its URL.
+5. The client redirects the user to Stripe Checkout. The platform does not store
+   card numbers, CVV, or full payment credentials.
+6. Stripe posts signed events to `POST /api/v1/payments/webhook`. The backend
+   verifies the signature using the exact raw request body and updates payment,
+   subscription, organization, transaction, and webhook-event state.
+7. The client reads `GET /api/v1/subscriptions/current` to display the
+   server-confirmed status. A success URL redirect alone is not proof of
+   payment.
 
-The webhook handles checkout completion/failure/expiry, invoice paid/failed,
-and subscription create/update/delete events. Invoice processing creates or
-updates the corresponding payment and transaction record.
+The webhook handles Checkout completion/failure/expiry, invoice paid/failed,
+and subscription created/updated/deleted events. Organization admins can also
+request a plan change or schedule cancellation at the end of the current
+Stripe billing period.
 
-## Transactions and rollback
+## Transactions, rollback, and webhook idempotency
 
-Organization onboarding, invitation acceptance, and Stripe webhook persistence
-use Mongoose `connection.transaction`. In a webhook, the webhook event status
-and payment/subscription/organization/transaction mutations are committed
-together; an exception aborts those changes and the event is then marked failed
-outside the aborted transaction for diagnosis/retry.
+Mongoose `connection.transaction` is used for organization onboarding,
+invitation acceptance, and Stripe webhook database changes. Webhook event
+processing records the event ID and applies related database writes in the same
+MongoDB transaction. If a database write fails, the transaction aborts so
+related payment/subscription/organization/transaction changes are not partially
+committed; the event is then marked failed outside the aborted transaction for
+diagnosis and retry.
 
-MongoDB transactions require a replica set (including for local testing); a
-standalone MongoDB server is insufficient. Stripe API retrieval needed to
-process a Checkout event occurs before opening the database transaction.
+Processed Stripe event IDs are recognized as duplicates and are not applied
+again. Unique indexes on event/provider identifiers provide an additional
+database-level safeguard. Stripe API retrieval needed for event processing is
+performed outside the MongoDB transaction; database mutations are transactional.
+
+**MongoDB transactions require a replica set.** A standalone local MongoDB
+instance will not support these flows. The test suite uses transactional
+test doubles for rollback/idempotency cases; it does not replace integration
+tests against a replica-set database.
 
 ## Security notes
 
-- Never store card numbers, CVV, or full payment credentials; Stripe Checkout
-  handles payment details.
-- Keep JWT, email-provider, and Stripe secrets in local environment variables;
-  never commit `.env` or paste secret values into issues/logs.
-- Webhook authenticity is checked against the exact raw request body.
-- Demo seeding is disabled by default and explicitly refuses production.
-- Rate limiting for login/password/email endpoints is not implemented yet.
-- Configure real password-reset and invitation email delivery only for test
-  inboxes while developing.
+- Keep `.env` files out of source control. Never commit or share JWT, Stripe,
+  email-provider, OAuth, or database credentials.
+- Use Stripe test-mode keys for development. Store Stripe Price IDs, not card
+  details.
+- Verify webhook signatures before processing events; do not trust browser
+  redirects to activate a subscription.
+- Use strong, unique passwords and a sufficiently long
+  `DEMO_SEED_PASSWORD`; demo seeding is opt-in and refuses to run in production.
+- Backend authorization and tenant scoping are required even when frontend
+  routes are protected.
+- **Rate limiting** for login, password-reset, and invitation endpoints is a
+  known gap and should be added before production use.
+- Configure CORS, cookies, HTTPS, and secrets for the actual deployment
+  environment; do not assume local development settings are production-safe.
+
+## Environment variables
+
+Create `backend/.env` from `backend/.env.example`. Never commit the local file.
+
+### Backend required variables
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Required by configuration; current `src/server.ts` listens on port `5000` directly |
+| `NODE_ENV` | `development` or `production` |
+| `DB_URL` | MongoDB connection string; use a replica-set URI for transactions |
+| `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES` | Access-token signing and expiry |
+| `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRES` | Refresh-token configuration |
+| `BCRYPT_SALT_ROUND` | bcrypt work factor |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Google OAuth configuration |
+| `EXPRESS_SESSION_SECRET` | Express session signing secret |
+| `FRONTEND_URL` | Frontend origin and billing/reset links |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Image storage configuration |
+| `RESEND_API_KEY`, `SMTP_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Email provider/sender configuration |
+
+### Optional integration and demo variables
+
+| Variable | Purpose |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Stripe secret key; required for checkout and Stripe API calls |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret printed by the active Stripe CLI listener |
+| `DEMO_SEED_ENABLED` | Set to `true` to seed demo records at server startup; defaults to disabled |
+| `DEMO_SEED_PASSWORD` | Shared local demo-account password; minimum 12 characters |
+| `DEMO_PLATFORM_ADMIN_EMAIL` | Seed platform admin email; defaults to `platform-admin@seed.local` |
+| `DEMO_ORG_ADMIN_EMAIL` | Seed organization admin email; defaults to `org-admin@seed.local` |
+| `DEMO_ORG_MEMBER_EMAIL` | Seed organization member email; defaults to `org-member@seed.local` |
+| `DEMO_SEED_STRIPE_PRICE_ID` | Matching recurring test Price ID for the seeded plan |
+
+### Frontend variable
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_BASE_URL` | Backend API base URL including `/api/v1`; defaults to `http://localhost:5000/api/v1` |
 
 ## Run locally
 
-Requirements: Node.js, pnpm, and a MongoDB replica set. Install dependencies
-from `backend/`:
+Requirements: Node.js compatible with the project dependencies, pnpm, and a
+MongoDB replica set.
+
+1. Configure `backend/.env` using the variables above.
+2. Start the backend:
+
+   ```sh
+   cd backend
+   pnpm install
+   pnpm run dev
+   ```
+
+   The current server listens at `http://localhost:5000`.
+
+3. Configure the frontend's `NEXT_PUBLIC_BASE_URL`, then start it in a second
+   terminal:
+
+   ```sh
+   cd frontend
+   pnpm install
+   pnpm run dev
+   ```
+
+4. For local Stripe webhooks, keep the backend running and start Stripe CLI in a
+   separate terminal. Authenticate with Stripe CLI first, then forward the
+   supported events:
+
+   ```sh
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,invoice.paid,invoice.payment_failed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted --forward-to localhost:5000/api/v1/payments/webhook
+   ```
+
+   Copy the `whsec_...` value printed by this listener into
+   `STRIPE_WEBHOOK_SECRET`, then restart the backend. Complete a Checkout Session
+   created by the application to test the full flow.
+
+### Seed demo accounts
+
+For local testing only, set `DEMO_SEED_ENABLED=true` and a strong
+`DEMO_SEED_PASSWORD` (at least 12 characters). The seed creates or updates a
+platform admin, organization admin, organization member, demo organization,
+demo monthly plan, and a pending subscription. All three demo users share that
+password. Optional demo emails and Stripe Price ID can be overridden with the
+variables above.
+
+The seed runs on every server start while `DEMO_SEED_ENABLED=true`; disable the
+flag after the intended seed run if startup seeding is not wanted. To run it
+explicitly:
 
 ```sh
-pnpm install
-pnpm run dev
-```
-
-Set the required variables from `.env.example` in an untracked `backend/.env`.
-Required configuration currently includes `PORT`, `DB_URL`, `NODE_ENV`,
-`JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES`, `JWT_REFRESH_SECRET`,
-`JWT_REFRESH_EXPIRES`, `BCRYPT_SALT_ROUND`, Google OAuth values,
-`EXPRESS_SESSION_SECRET`, `FRONTEND_URL`, Cloudinary values, `RESEND_API_KEY`,
-and `SMTP_FROM`. Stripe values are optional for server startup, but required
-for checkout and webhook processing:
-
-- `STRIPE_SECRET_KEY` — Stripe test-mode secret key.
-- `STRIPE_WEBHOOK_SECRET` — secret printed by Stripe CLI for the active listener.
-
-For local Stripe testing, run the backend and Stripe CLI in separate terminals.
-Forward the required event types to
-`localhost:5000/api/v1/payments/webhook`, then set the CLI's `whsec_...` value
-as `STRIPE_WEBHOOK_SECRET` and restart the backend. Complete a Checkout Session
-created by this API to exercise the full flow.
-
-### Demo accounts
-
-The optional startup seed runs only when `DEMO_SEED_ENABLED=true`. Set
-`DEMO_SEED_PASSWORD` to a local password of at least 12 characters. It creates
-or updates:
-
-- `DEMO_PLATFORM_ADMIN_EMAIL` (default `platform-admin@seed.local`)
-- `DEMO_ORG_ADMIN_EMAIL` (default `org-admin@seed.local`)
-- `DEMO_ORG_MEMBER_EMAIL` (default `org-member@seed.local`)
-
-All three use the configured demo password. The seed creates a demo plan,
-organization, and pending subscription. Set `DEMO_SEED_STRIPE_PRICE_ID` to a
-real matching recurring test Price ID to enable checkout for that plan.
-`DEMO_SEED_ENABLED` defaults to false. The seed preserves an existing
-organization/subscription status and existing Stripe customer/subscription IDs
-on subsequent server starts.
-
-To run the seed script directly, temporarily set `DEMO_SEED_ENABLED=true` in
-the environment and execute:
-
-```sh
+cd backend
 pnpm run seed:demo
 ```
 
-When running only this command, the server does not start. If you leave the
-flag enabled for `pnpm run dev` or `pnpm start`, the seed also runs at each
-server startup. Set it back to false when startup seeding is not wanted. Do not
-use demo credentials in production or commit real passwords.
+Never enable demo seeding in production.
 
 ## Build and tests
 
+Backend:
+
 ```sh
+cd backend
 pnpm run build
 pnpm test
 ```
 
-The tests cover role authorization, user update scoping and role-escalation
-prevention, member organization-data projection, signed webhook duplicate
-handling, and webhook rollback behavior through a transactional test double.
-They do not replace integration tests against a MongoDB replica set or live
-Stripe test mode.
+The current focused tests cover role authorization, user-update tenant scoping
+and prevention of role escalation, member organization-data projection,
+duplicate webhook processing, and rollback behavior using test doubles. They
+are not full MongoDB/Stripe integration tests.
 
-## Known limitations
+Frontend:
 
-- This repository has no frontend; the success/cancel UI routes must be provided
-  by a client application.
-- Payment/subscription email notifications and expiring-soon reminders are not
-  implemented.
-- Rate limiting and a full integration-test environment are still needed.
-- MongoDB transaction behavior should additionally be verified against a
-  replica-set test database before production use.
-- Email delivery, Stripe Checkout, and webhook forwarding require valid local
-  test configuration and are not exercised by the unit test suite.
+```sh
+cd frontend
+pnpm run build
+```
+
+## Known limitations and next steps
+
+- MongoDB transaction tests should be supplemented with replica-set integration
+  tests.
+- Stripe Checkout and webhook behavior require configured test credentials and
+  have not been verified against production credentials.
+- Rate limiting for sensitive endpoints is not yet implemented.
+- Payment-success/failure, subscription-change/cancellation, and
+  expiring-subscription notification emails are incomplete.
+- The frontend success/cancel UX and API connectivity depend on the deployment
+  configuration; verify `NEXT_PUBLIC_BASE_URL` points to the deployed backend.
+- `PORT` is validated as a required environment variable, but the current
+  backend server startup uses a fixed port (`5000`); make this configurable
+  before deploying to a host that assigns a dynamic port.
+- Automated CI/CD and video walkthroughs are not included here.
 
 ## AI tool usage
 
-AI assistance was used to inspect and modify parts of the codebase. The project
-owner should review the changes, run the tests, and be able to explain and adapt
-the authentication, tenant-scoping, transaction, and webhook behavior.
+AI tools assisted with code exploration, implementation, and documentation.
+The project owner reviewed and validated the changes with the available build
+and focused tests. The owner should be prepared to explain, verify, and modify
+the authentication, tenant-isolation, transaction, and webhook flows during
+review.
