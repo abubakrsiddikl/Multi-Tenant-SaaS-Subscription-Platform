@@ -47,7 +47,9 @@ const requireSeedEnabled = () => {
   }
   const password = envVars.DEMO_SEED_PASSWORD;
   if (!password || password.length < 4) {
-    throw new Error("Set DEMO_SEED_PASSWORD to a password with at least 4 characters");
+    throw new Error(
+      "Set DEMO_SEED_PASSWORD to a password with at least 12 characters",
+    );
   }
   return password;
 };
@@ -81,10 +83,8 @@ export const seedDemoData = async (disconnectAfter = false) => {
 
     const planCode = "demo-monthly";
     const stripePriceId = envVars.DEMO_SEED_STRIPE_PRICE_ID?.trim() || undefined;
-    const plan = await Plan.findOneAndUpdate(
-      { code: planCode },
-      {
-        $set: {
+    const planUpdate: Record<string, unknown> = {
+      $set: {
           name: "Demo Monthly",
           code: planCode,
           description: "Local API testing plan",
@@ -94,10 +94,16 @@ export const seedDemoData = async (disconnectAfter = false) => {
           intervalCount: 1,
           features: ["Demo feature", "API access"],
           limits: { members: 10 },
-          stripePriceId: stripePriceId ?? "",
           isActive: true,
-        },
       },
+    };
+    if (stripePriceId) {
+      (planUpdate.$set as Record<string, unknown>).stripePriceId =
+        stripePriceId;
+    }
+    const plan = await Plan.findOneAndUpdate(
+      { code: planCode },
+      planUpdate,
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     );
     if (!plan) {
@@ -113,8 +119,8 @@ export const seedDemoData = async (disconnectAfter = false) => {
           billingEmail: orgAdminEmail,
           contactPhone: "+8801712345678",
           address: "Local testing organization",
-          status: OrganizationStatus.PENDING,
         },
+        $setOnInsert: { status: OrganizationStatus.PENDING },
       },
       { upsert: true, new: true, runValidators: true },
     );
@@ -148,17 +154,12 @@ export const seedDemoData = async (disconnectAfter = false) => {
     const subscription = await Subscription.findOneAndUpdate(
       { organizationId: organization._id, isCurrent: true },
       {
-        $set: {
+        $setOnInsert: {
           organizationId: organization._id,
           planId: plan._id,
           status: SubscriptionStatus.PENDING,
           isCurrent: true,
           cancelAtPeriodEnd: false,
-        },
-        $unset: {
-          stripeCustomerId: 1,
-          stripeSubscriptionId: 1,
-          canceledAt: 1,
         },
       },
       { upsert: true, new: true, runValidators: true },

@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import httpStatus from "http-status-codes";
-import { Types } from "mongoose";
+import { connection, type ClientSession, Types } from "mongoose";
 import { getStripe, getStripeWebhookSecret } from "../../config/stripe";
 import AppError from "../../errorHelper/AppError";
 import {
@@ -203,16 +203,19 @@ const stripeId = (value: string | { id: string } | null | undefined) =>
 const getLocalSubscription = async (
   stripeSubscriptionId: string | undefined,
   localSubscriptionId?: string | null,
+  session?: ClientSession,
 ) => {
   let subscription = stripeSubscriptionId
-    ? await Subscription.findOne({ stripeSubscriptionId })
+    ? await Subscription.findOne({ stripeSubscriptionId }).session(session ?? null)
     : null;
 
   if (!subscription && localSubscriptionId) {
     if (!Types.ObjectId.isValid(localSubscriptionId)) {
       throw new AppError(httpStatus.BAD_REQUEST, "Invalid local subscription ID");
     }
-    subscription = await Subscription.findById(localSubscriptionId);
+    subscription = await Subscription.findById(localSubscriptionId).session(
+      session ?? null,
+    );
   }
 
   if (!subscription) {
@@ -242,14 +245,16 @@ const getSubscriptionStatus = (status: Stripe.Subscription.Status) => {
 
 const updateLocalSubscription = async (
   stripeSubscription: Stripe.Subscription,
+  session: ClientSession,
 ) => {
   const subscription = await getLocalSubscription(
     stripeSubscription.id,
     stripeSubscription.metadata.subscriptionId,
+    session,
   );
   const firstItem = stripeSubscription.items.data[0];
   const plan = firstItem
-    ? await Plan.findOne({ stripePriceId: firstItem.price.id })
+    ? await Plan.findOne({ stripePriceId: firstItem.price.id }).session(session)
     : null;
 
   subscription.stripeSubscriptionId = stripeSubscription.id;
@@ -268,16 +273,20 @@ const updateLocalSubscription = async (
     subscription.planId = plan._id;
   }
 
-  await subscription.save();
+  await subscription.save({ session });
 
   if (subscription.status === SubscriptionStatus.ACTIVE) {
-    await Organization.findByIdAndUpdate(subscription.organizationId, {
-      status: OrganizationStatus.ACTIVE,
-    });
+    await Organization.findByIdAndUpdate(
+      subscription.organizationId,
+      { status: OrganizationStatus.ACTIVE },
+      { session },
+    );
   } else if (subscription.status === SubscriptionStatus.CANCELLED) {
-    await Organization.findByIdAndUpdate(subscription.organizationId, {
-      status: OrganizationStatus.CANCELLED,
-    });
+    await Organization.findByIdAndUpdate(
+      subscription.organizationId,
+      { status: OrganizationStatus.CANCELLED },
+      { session },
+    );
   }
 
   return subscription;
@@ -285,12 +294,13 @@ const updateLocalSubscription = async (
 
 const handleCheckoutSession = async (
   event: Stripe.Event,
-  stripe: Stripe,
+  stripeSubscription: Stripe.Subscription | undefined,
+  dbSession: ClientSession,
 ) => {
   const session = event.data.object as Stripe.Checkout.Session;
   const payment = await Payment.findOne({
     stripeCheckoutSessionId: session.id,
-  });
+  }).session(dbSession);
   if (!payment) {
     throw new AppError(httpStatus.NOT_FOUND, "Checkout payment not found");
   }
@@ -312,37 +322,40 @@ const handleCheckoutSession = async (
     payment.failureReason = "Stripe checkout payment failed or expired";
   }
   payment.stripePaymentIntentId = stripeId(session.payment_intent);
-  await payment.save();
+  await payment.save({ session: dbSession });
 
   const stripeSubscriptionId = stripeId(session.subscription);
   if (stripeSubscriptionId) {
-    const stripeSubscription =
-      typeof session.subscription === "string"
-        ? await stripe.subscriptions.retrieve(session.subscription)
-        : session.subscription;
     if (stripeSubscription) {
-      await updateLocalSubscription(stripeSubscription);
+      await updateLocalSubscription(stripeSubscription, dbSession);
     }
   } else {
-    const subscription = await Subscription.findById(payment.subscriptionId);
+    const subscription = await Subscription.findById(
+      payment.subscriptionId,
+    ).session(dbSession);
     if (!subscription) {
       throw new AppError(httpStatus.NOT_FOUND, "Subscription not found");
     }
     if (paymentSucceeded) {
       subscription.status = SubscriptionStatus.ACTIVE;
-      await Organization.findByIdAndUpdate(subscription.organizationId, {
-        status: OrganizationStatus.ACTIVE,
-      });
+      await Organization.findByIdAndUpdate(
+        subscription.organizationId,
+        { status: OrganizationStatus.ACTIVE },
+        { session: dbSession },
+      );
     } else if (paymentFailed) {
       subscription.status = SubscriptionStatus.FAILED;
     }
-    await subscription.save();
+    await subscription.save({ session: dbSession });
   }
 
   return payment._id;
 };
 
-const handleInvoice = async (event: Stripe.Event) => {
+const handleInvoice = async (
+  event: Stripe.Event,
+  dbSession: ClientSession,
+) => {
   const invoice = event.data.object as Stripe.Invoice;
   const subscriptionReference =
     invoice.parent?.subscription_details?.subscription;
@@ -357,19 +370,24 @@ const handleInvoice = async (event: Stripe.Event) => {
   const subscription = await getLocalSubscription(
     stripeSubscriptionId,
     localSubscriptionId,
+    dbSession,
   );
   const paymentStatus =
     event.type === "invoice.paid"
       ? PaymentStatus.SUCCESS
       : PaymentStatus.FAILED;
   let payment =
-    (await Payment.findOne({ stripeInvoiceId: invoice.id })) ??
+    (await Payment.findOne({ stripeInvoiceId: invoice.id }).session(
+      dbSession,
+    )) ??
     (await Payment.findOne({
       subscriptionId: subscription._id,
       stripeCheckoutSessionId: { $exists: true },
       stripeInvoiceId: { $exists: false },
       status: { $in: [PaymentStatus.PENDING, PaymentStatus.SUCCESS] },
-    }).sort({ createdAt: -1 }));
+    })
+      .sort({ createdAt: -1 })
+      .session(dbSession));
 
   if (!payment) {
     payment = new Payment({
@@ -399,7 +417,7 @@ const handleInvoice = async (event: Stripe.Event) => {
     paymentStatus === PaymentStatus.FAILED
       ? "Stripe invoice payment failed"
       : undefined;
-  await payment.save();
+  await payment.save({ session: dbSession });
 
   await Transaction.findOneAndUpdate(
     { providerTransactionId: invoice.id },
@@ -424,7 +442,7 @@ const handleInvoice = async (event: Stripe.Event) => {
           new Date(),
       },
     },
-    { upsert: true, new: true, runValidators: true },
+    { upsert: true, new: true, runValidators: true, session: dbSession },
   );
 
   subscription.stripeSubscriptionId =
@@ -435,12 +453,14 @@ const handleInvoice = async (event: Stripe.Event) => {
       : SubscriptionStatus.FAILED;
   subscription.currentPeriodStart = toDate(invoice.period_start);
   subscription.currentPeriodEnd = toDate(invoice.period_end);
-  await subscription.save();
+  await subscription.save({ session: dbSession });
 
   if (paymentStatus === PaymentStatus.SUCCESS) {
-    await Organization.findByIdAndUpdate(subscription.organizationId, {
-      status: OrganizationStatus.ACTIVE,
-    });
+    await Organization.findByIdAndUpdate(
+      subscription.organizationId,
+      { status: OrganizationStatus.ACTIVE },
+      { session: dbSession },
+    );
   }
 
   return payment._id;
@@ -462,51 +482,117 @@ const stripeWebhook = async (rawBody: Buffer, signature: string) => {
   }
 
   let webhookEvent = await WebhookEvent.findOne({ eventId: event.id });
-  if (webhookEvent?.status === WebhookStatus.PROCESSED) {
-    return { received: true, duplicate: true };
+  if (!webhookEvent) {
+    try {
+      [webhookEvent] = await WebhookEvent.create([
+        {
+          eventId: event.id,
+          eventType: event.type,
+          status: WebhookStatus.RECEIVED,
+        },
+      ]);
+    } catch (error) {
+      const isDuplicateEvent =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000;
+      if (!isDuplicateEvent) {
+        throw error;
+      }
+      webhookEvent = await WebhookEvent.findOne({ eventId: event.id });
+    }
   }
   if (!webhookEvent) {
-    webhookEvent = await WebhookEvent.create({
-      eventId: event.id,
-      eventType: event.type,
-      status: WebhookStatus.RECEIVED,
-    });
+    throw new AppError(
+      httpStatus.INTERNAL_SERVER_ERROR,
+      "Could not register Stripe webhook event",
+    );
+  }
+  if (webhookEvent.status === WebhookStatus.PROCESSED) {
+    return { received: true, duplicate: true };
   }
 
+  const checkoutSession =
+    event.type.startsWith("checkout.session.")
+      ? (event.data.object as Stripe.Checkout.Session)
+      : undefined;
+  const checkoutSubscriptionId = stripeId(checkoutSession?.subscription);
+
   try {
-    let paymentId: Types.ObjectId | undefined;
+    const checkoutSubscription =
+      checkoutSubscriptionId &&
+      typeof checkoutSession?.subscription === "string"
+        ? await stripe.subscriptions.retrieve(checkoutSubscriptionId)
+        : checkoutSession?.subscription &&
+            typeof checkoutSession.subscription !== "string"
+          ? checkoutSession.subscription
+          : undefined;
 
-    switch (event.type) {
-      case "checkout.session.completed":
-      case "checkout.session.async_payment_succeeded":
-      case "checkout.session.async_payment_failed":
-      case "checkout.session.expired":
-        paymentId = await handleCheckoutSession(event, stripe);
-        break;
-      case "invoice.paid":
-      case "invoice.payment_failed":
-        paymentId = await handleInvoice(event);
-        break;
-      case "customer.subscription.created":
-      case "customer.subscription.updated":
-      case "customer.subscription.deleted":
-        await updateLocalSubscription(
-          event.data.object as Stripe.Subscription,
+    let duplicate = false;
+    await connection.transaction(async (dbSession) => {
+      duplicate = false;
+      const currentEvent = await WebhookEvent.findOne({
+        eventId: event.id,
+      }).session(dbSession);
+      if (!currentEvent) {
+        throw new AppError(
+          httpStatus.INTERNAL_SERVER_ERROR,
+          "Stripe webhook event record disappeared",
         );
-        break;
-    }
+      }
+      if (currentEvent.status === WebhookStatus.PROCESSED) {
+        duplicate = true;
+        return;
+      }
 
-    webhookEvent.status = WebhookStatus.PROCESSED;
-    webhookEvent.processedAt = new Date();
-    webhookEvent.paymentId = paymentId;
-    await webhookEvent.save();
+      let paymentId: Types.ObjectId | undefined;
+      switch (event.type) {
+        case "checkout.session.completed":
+        case "checkout.session.async_payment_succeeded":
+        case "checkout.session.async_payment_failed":
+        case "checkout.session.expired":
+          paymentId = await handleCheckoutSession(
+            event,
+            checkoutSubscription,
+            dbSession,
+          );
+          break;
+        case "invoice.paid":
+        case "invoice.payment_failed":
+          paymentId = await handleInvoice(event, dbSession);
+          break;
+        case "customer.subscription.created":
+        case "customer.subscription.updated":
+        case "customer.subscription.deleted":
+          await updateLocalSubscription(
+            event.data.object as Stripe.Subscription,
+            dbSession,
+          );
+          break;
+      }
 
-    return { received: true, duplicate: false };
+      currentEvent.status = WebhookStatus.PROCESSED;
+      currentEvent.processedAt = new Date();
+      currentEvent.paymentId = paymentId;
+      currentEvent.failureReason = undefined;
+      await currentEvent.save({ session: dbSession });
+    });
+
+    return { received: true, duplicate };
   } catch (error) {
-    webhookEvent.status = WebhookStatus.FAILED;
-    webhookEvent.failureReason =
-      error instanceof Error ? error.message.slice(0, 500) : "Webhook failed";
-    await webhookEvent.save();
+    await WebhookEvent.updateOne(
+      { eventId: event.id, status: { $ne: WebhookStatus.PROCESSED } },
+      {
+        $set: {
+          status: WebhookStatus.FAILED,
+          failureReason:
+            error instanceof Error
+              ? error.message.slice(0, 500)
+              : "Webhook failed",
+        },
+      },
+    );
     throw error;
   }
 };

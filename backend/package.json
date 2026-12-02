@@ -8,7 +8,7 @@
     "dev": "ts-node-dev --respawn --transpile-only ./src/server.ts",
     "seed:demo": "pnpm run build && node ./dist/seed-demo.js",
     "lint": "npx eslint ./src",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "pnpm run build && node --test dist/tests/backend.test.js"
   },
   "keywords": [],
   "author": "",

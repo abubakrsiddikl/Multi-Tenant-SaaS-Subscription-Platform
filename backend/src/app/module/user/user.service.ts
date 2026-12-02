@@ -43,30 +43,42 @@ const updateUser = async (
   payload: Partial<IUser>,
   decodedToken: JwtPayload,
 ) => {
-  const isUserExist = await User.findById(userId);
-  if (
-    decodedToken.role === Role.CUSTOMER ||
-    decodedToken.role === Role.STORE_MANAGER
-  ) {
-    if (userId !== decodedToken.userId) {
-      throw new AppError(401, "You are not authorized .");
+  const isPlatformAdmin = decodedToken.role === Role.PLATFORM_ADMIN;
+  const filter: Record<string, unknown> = { _id: userId };
+
+  if (!isPlatformAdmin) {
+    if (String(decodedToken.userId) !== userId) {
+      throw new AppError(httpStatus.FORBIDDEN, "You are not authorized");
+    }
+    if (!decodedToken.organizationId) {
+      throw new AppError(
+        httpStatus.FORBIDDEN,
+        "User is not associated with an organization",
+      );
+    }
+    filter.organizationId = decodedToken.organizationId;
+  }
+
+  const allowedFields: (keyof IUser)[] = isPlatformAdmin
+    ? ["name", "phone", "picture", "isVerified", "isDeleted", "status"]
+    : ["name", "phone", "picture"];
+  const safePayload: Partial<IUser> = {};
+  for (const field of allowedFields) {
+    if (payload[field] !== undefined) {
+      Object.assign(safePayload, { [field]: payload[field] });
     }
   }
 
-  if (!isUserExist) {
-    throw new AppError(httpStatus.BAD_REQUEST, "User Not Found");
+  const updatedUser = await User.findOneAndUpdate(
+    filter,
+    { $set: safePayload },
+    { new: true, runValidators: true },
+  ).select("-password");
+
+  if (!updatedUser) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
   }
-  if (
-    decodedToken.role === Role.STORE_MANAGER &&
-    isUserExist.role === Role.ADMIN
-  ) {
-    throw new AppError(401, "You are not authorized !");
-  }
-  const newUpdatedUser = await User.findByIdAndUpdate(userId, payload, {
-    new: true,
-    runValidators: true,
-  });
-  return newUpdatedUser;
+  return updatedUser;
 };
 
 // * promote user to admin

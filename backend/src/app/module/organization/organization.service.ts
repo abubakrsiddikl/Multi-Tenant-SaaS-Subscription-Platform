@@ -294,8 +294,32 @@ const updateOrganizationStatus = async (
   return organization;
 };
 
-const getMine = async (actor: unknown) =>
-  getOrganization(getOrganizationId(actor));
+const getMine = async (actor: unknown) => {
+  const organizationId = getOrganizationId(actor);
+  const organization = await getOrganization(organizationId);
+  if (
+    typeof actor !== "object" ||
+    actor === null ||
+    !("role" in actor) ||
+    actor.role !== UserRole.ORG_MEMBER
+  ) {
+    return organization;
+  }
+
+  const subscription = await Subscription.findOne({
+    organizationId,
+    isCurrent: true,
+  }).populate("planId", "name");
+  const plan = subscription?.planId;
+  return {
+    _id: organization._id,
+    name: organization.name,
+    plan:
+      plan && typeof plan === "object" && "name" in plan
+        ? { name: plan.name }
+        : null,
+  };
+};
 
 const updateMine = async (actor: unknown, payload: Partial<IOrganization>) => {
   const organization = await Organization.findByIdAndUpdate(

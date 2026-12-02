@@ -49,5 +49,6 @@ paymentSchema.index(
   { stripePaymentIntentId: 1 },
   { unique: true, sparse: true },
 );
+paymentSchema.index({ stripeInvoiceId: 1 }, { unique: true, sparse: true });
 
 export const Payment = model<IPayment>("Payment", paymentSchema);
