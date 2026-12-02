@@ -15,9 +15,11 @@ tenant authorization, and subscription activation are enforced by the backend.
 - **TanStack Query** manages browser-side API queries, mutations, loading/error
   states, and cache invalidation. `src/services/query-api.ts` centralizes the
   API envelope and request handling.
-- The browser calls the backend directly at `NEXT_PUBLIC_BASE_URL` and sends
-  cookies with `credentials: "include"`. In local development the default API
-  root is `http://localhost:5000/api/v1`.
+- The browser calls the same-origin
+  `src/app/api/backend/[...path]` route. That Next.js server route forwards
+  requests to `NEXT_PUBLIC_BASE_URL` and attaches the HttpOnly access token as
+  a Bearer token. In local development the default API root is
+  `http://localhost:5000/api/v1`.
 - `src/proxy.ts` verifies the access-token cookie and performs role-aware
   navigation. This is a user-experience guard; the backend remains the
   authorization boundary.
@@ -73,15 +75,16 @@ organization-scoped dashboards and billing.
 
 ## Authentication strategy
 
-The frontend submits credentials to `POST /auth/login`. The backend issues an
-HttpOnly access-token cookie. Browser API calls include credentials, while
+The frontend submits credentials to `POST /auth/login` through the same-origin
+Next.js API route. The route stores the returned access token in a frontend
+origin HttpOnly cookie and does not return the token to browser JavaScript.
 `src/proxy.ts` verifies the cookie using the server-only `JWT_ACCESS_SECRET`
 and maps the user's role to the appropriate dashboard. Never prefix this secret
 with `NEXT_PUBLIC_`.
 
-The backend CORS origin must match the frontend origin and allow credentials.
-For production, configure HTTPS and cookie settings for the deployed frontend
-and API domains. The frontend route guard is not a replacement for backend
+The backend CORS origin must match the frontend origin for backend callbacks
+and other cross-origin integrations. For production, configure HTTPS and
+cookie settings. The frontend route guard is not a replacement for backend
 authorization.
 
 ## Registration and payment flow
@@ -256,10 +259,9 @@ credentials should be supplied to AI tools or included in generated source.
 - Payment confirmation depends on a reachable backend webhook and configured
   Stripe test/live environment. A redirect from Stripe is not final
   confirmation.
-- Credentialed browser requests require correct CORS and cookie configuration.
-  Deployments where frontend and API are on separate sites may need a
-  same-site/shared-domain cookie or same-origin proxy strategy for the
-  Next.js role guard.
+- The same-origin Next.js route must be used for authenticated browser API
+  requests; direct browser calls to a separate API domain cannot use the
+  frontend-origin HttpOnly cookie.
 - The invitation API does not expose a pending-invitation listing endpoint, so
   the dashboard cannot reconstruct invitations that were created before the
   current page session.

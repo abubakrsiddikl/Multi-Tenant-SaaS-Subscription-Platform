@@ -25,7 +25,13 @@ export function proxy(request: NextRequest) {
       }
     } catch {
       const response = NextResponse.redirect(new URL("/login", request.url));
-      response.cookies.delete("accessToken");
+      response.cookies.set("accessToken", "", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        path: "/",
+        expires: new Date(0),
+      });
       return response;
     }
   }

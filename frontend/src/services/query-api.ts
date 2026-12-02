@@ -1,5 +1,3 @@
-import { env } from "@/config/env";
-
 export interface ApiEnvelope<T> {
   statusCode: number;
   success: boolean;
@@ -27,7 +25,7 @@ export async function backendRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<ApiEnvelope<T>> {
-  const response = await fetch(`${env.baseUrl.replace(/\/+$/, "")}/${path}`, {
+  const response = await fetch(`/api/backend/${path}`, {
     ...options,
     cache: "no-store",
     credentials: "include",

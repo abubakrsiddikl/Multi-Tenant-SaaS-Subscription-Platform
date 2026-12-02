@@ -9,9 +9,9 @@ import { getDefaultDashboardRoute, isValidRedirectForRole } from "@/utils/auth-u
 import { buttonClassName, inputClassName } from "@/components/modules/Management/shared";
 
 const demoAccounts = [
-  { label: "Platform admin", email: "platform-admin@seed.local", password: "123456" },
-  { label: "Organization admin", email: "org-admin@seed.local", password: "123456" },
-  { label: "Organization member", email: "org-member@seed.local", password: "123456" },
+  { label: "Platform admin", email: "platform-admin@seed.local" },
+  { label: "Organization admin", email: "org-admin@seed.local" },
+  { label: "Organization member", email: "org-member@seed.local" },
 ];
 
 export function LoginForm() {
@@ -22,7 +22,7 @@ export function LoginForm() {
   const queryClient = useQueryClient();
   const login = useMutation({
     mutationFn: (credentials: { email: string; password: string }) =>
-      backendRequest<ILoginResponse>("auth/login", {
+      backendRequest<Pick<ILoginResponse, "user">>("auth/login", {
         method: "POST",
         body: JSON.stringify(credentials),
       }),
@@ -42,13 +42,14 @@ export function LoginForm() {
     },
   });
 
-  const selectDemoAccount = (email: string, password: string) => {
+  const selectDemoAccount = (email: string) => {
     login.reset();
     if (emailInput.current) {
       emailInput.current.value = email;
     }
     if (passwordInput.current) {
-      passwordInput.current.value = password;
+      passwordInput.current.value = "";
+      passwordInput.current.focus();
     }
   };
 
@@ -86,7 +87,7 @@ export function LoginForm() {
             <button
               className="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
               key={account.email}
-              onClick={() => selectDemoAccount(account.email, account.password)}
+              onClick={() => selectDemoAccount(account.email)}
               type="button"
             >
               {account.label}
@@ -94,7 +95,7 @@ export function LoginForm() {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          Click a demo account to fill in email and password (123456), then sign in.
+          Select an account to fill its email, then enter the demo password.
         </p>
       </fieldset>
       <label className="block space-y-1.5 text-left text-sm font-medium">
