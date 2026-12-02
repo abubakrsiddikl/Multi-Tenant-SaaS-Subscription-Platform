@@ -15,17 +15,29 @@ if (!cached) {
 }
 
 export async function dbConnect() {
-  if (cached.conn) {
+  if (cached.conn?.connection.readyState === 1) {
     return cached.conn;
   }
 
-  if (!cached.promise) {
-    cached.promise = mongoose.connect(MONGODB_URI, {
-      bufferCommands: false,
-      maxPoolSize: 10,
-    });
+  if (mongoose.connection.readyState === 2 && cached.promise) {
+    return cached.promise;
   }
 
-  cached.conn = await cached.promise;
-  return cached.conn;
+  cached.conn = null;
+  cached.promise = mongoose
+    .connect(MONGODB_URI, {
+      bufferCommands: false,
+      maxPoolSize: 10,
+    })
+    .then((connection) => {
+      cached.conn = connection;
+      return connection;
+    })
+    .catch((error) => {
+      cached.conn = null;
+      cached.promise = null;
+      throw error;
+    });
+
+  return cached.promise;
 }
