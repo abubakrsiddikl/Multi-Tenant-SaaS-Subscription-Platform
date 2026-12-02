@@ -9,9 +9,9 @@ import { getDefaultDashboardRoute, isValidRedirectForRole } from "@/utils/auth-u
 import { buttonClassName, inputClassName } from "@/components/modules/Management/shared";
 
 const demoAccounts = [
-  { label: "Platform admin", email: "platform-admin@seed.local" },
-  { label: "Organization admin", email: "org-admin@seed.local" },
-  { label: "Organization member", email: "org-member@seed.local" },
+  { label: "Platform admin", email: "platform-admin@seed.local", password: "123456" },
+  { label: "Organization admin", email: "org-admin@seed.local", password: "123456" },
+  { label: "Organization member", email: "org-member@seed.local", password: "123456" },
 ];
 
 export function LoginForm() {
@@ -27,12 +27,12 @@ export function LoginForm() {
         body: JSON.stringify(credentials),
       }),
     onSuccess: ({ data }) => {
-        queryClient.setQueryData(queryKeys.currentUser, {
-          success: true,
-          message: "User logged in successfully",
-          statusCode: 200,
-          data: data.user,
-        });
+      queryClient.setQueryData(queryKeys.currentUser, {
+        success: true,
+        message: "User logged in successfully",
+        statusCode: 200,
+        data: data.user,
+      });
       const requestedPath = redirectInput.current?.value ?? "";
       const destination = isValidRedirectForRole(requestedPath, data.user.role)
         ? requestedPath
@@ -42,14 +42,13 @@ export function LoginForm() {
     },
   });
 
-  const selectDemoAccount = (email: string) => {
+  const selectDemoAccount = (email: string, password: string) => {
     login.reset();
     if (emailInput.current) {
       emailInput.current.value = email;
     }
     if (passwordInput.current) {
-      passwordInput.current.value = "";
-      passwordInput.current.focus();
+      passwordInput.current.value = password;
     }
   };
 
@@ -87,7 +86,7 @@ export function LoginForm() {
             <button
               className="rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted"
               key={account.email}
-              onClick={() => selectDemoAccount(account.email)}
+              onClick={() => selectDemoAccount(account.email, account.password)}
               type="button"
             >
               {account.label}
@@ -95,8 +94,7 @@ export function LoginForm() {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          Buttons fill the email only. Enter the demo password configured by
-          the deployment.
+          Click a demo account to fill in email and password (123456), then sign in.
         </p>
       </fieldset>
       <label className="block space-y-1.5 text-left text-sm font-medium">
@@ -121,6 +119,7 @@ export function LoginForm() {
           minLength={6}
           required
           ref={passwordInput}
+          defaultValue=""
         />
       </label>
       <button className={`${buttonClassName} w-full`} type="submit" disabled={login.isPending}>

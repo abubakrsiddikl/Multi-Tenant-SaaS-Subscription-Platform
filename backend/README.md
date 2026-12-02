@@ -2,13 +2,13 @@
 
 Assessment project for an organization-based SaaS subscription platform.
 
-- **Live application:** [https://multi-tenant-saa-s-subscription-pla-peach.vercel.app](https://multi-tenant-saa-s-subscription-pla-peach.vercel.app)
+- **Live application:** [https://server-multi-tenant-saa-s-subscript.vercel.app](https://server-multi-tenant-saa-s-subscript.vercel.app)
 - **Frontend:** Next.js, React, TypeScript, TanStack Query
 - **Backend:** Node.js, Express 5, TypeScript
 - **Database:** MongoDB with Mongoose
 - **Authentication:** Passport Local, bcryptjs, JWT
 - **Billing:** Stripe Checkout and signed webhooks
-- **Email:** Resend/email utilities configured through environment variables
+- **Email:** Nodemailer/email utilities configured through environment variables
 
 The repository is organized into `frontend/` and `backend/`. The frontend is
 deployed to Vercel at the live link above. The API must also be running and the

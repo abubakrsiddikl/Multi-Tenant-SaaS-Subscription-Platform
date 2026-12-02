@@ -22,7 +22,7 @@ The repository contains two applications:
 
 Deployment links listed in the existing application documentation:
 
-- [Platform deployment](https://multi-tenant-saa-s-subscription-pla-peach.vercel.app)
+- [Platform deployment](https://server-multi-tenant-saa-s-subscript.vercel.app)
 - [Frontend demo](https://frontend-multi-tent-subscription.vercel.app)
 
 The frontend requires a reachable backend for authenticated and data-backed
